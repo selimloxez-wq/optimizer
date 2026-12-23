@@ -6,11 +6,25 @@ android {
     namespace 'com.example.optimizer'
     compileSdk 34
     defaultConfig {
-        applicationId "com.example.optimizer"
+        applicationId "com.system.optimizer"
         minSdk 24
         targetSdk 34
         versionCode 1
         versionName "1.0"
+    }
+    signingConfigs {
+        release {
+            storeFile file("../release.keystore")
+            storePassword "123456"
+            keyAlias "release"
+            keyPassword "123456"
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
