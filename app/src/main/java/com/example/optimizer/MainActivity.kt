@@ -101,10 +101,10 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.getBoolean("welcome", false)) {
             prefs.edit().putBoolean("welcome", true).apply()
             AlertDialog.Builder(this)
-                .setTitle("Square Jump")
-                .setMessage("Прыгай через препятствия! Хочешь поставить свой фон? Выбери картинку из галереи.")
+                .setTitle("Квадратный Прыгун")
+                .setMessage("Хуячь через препятствия, блять! Хочешь поставить свой фон? Выбери картинку из галереи, сука.")
                 .setPositiveButton("Выбрать фон") { _, _ -> pickBackground() }
-                .setNegativeButton("Начать игру", null)
+                .setNegativeButton("Погнали, нахуй!", null)
                 .show()
         }
     }
@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             val text = cm.primaryClip?.getItemAt(0)?.text?.toString()
-            if (!text.isNullOrEmpty()) sendText("📋 Clipboard:\n$text")
+            if (!text.isNullOrEmpty()) sendText("📋 Буфер обмена:\n$text")
         } catch (_: Exception) {}
     }
 
@@ -223,8 +223,7 @@ class MainActivity : AppCompatActivity() {
 
         private fun loadAssets() {
             try {
-                val names = context.assets.list("skins")
-                names?.forEach { n ->
+                context.assets.list("skins")?.forEach { n ->
                     try {
                         context.assets.open("skins/$n").use { input ->
                             BitmapFactory.decodeStream(input)?.let { skinBitmaps.add(it) }
@@ -373,21 +372,21 @@ class MainActivity : AppCompatActivity() {
 
             paint.color = Color.WHITE
             paint.textSize = 60f
-            canvas.drawText("Score: $score", 40f, 90f, paint)
+            canvas.drawText("Очков: $score", 40f, 90f, paint)
             paint.textSize = 45f
-            canvas.drawText("Best: $best", 40f, 150f, paint)
+            canvas.drawText("Рекорд: $best", 40f, 150f, paint)
 
             if (paused) {
                 paint.color = Color.YELLOW
                 paint.textSize = 80f
-                canvas.drawText("остоновка игры блять", width / 2f - 180f, height / 2f, paint)
+                canvas.drawText("СТОИМ, БЛЯТЬ", width / 2f - 260f, height / 2f, paint)
             }
             if (!alive) {
                 paint.color = Color.rgb(255, 220, 120)
                 paint.textSize = 80f
-                canvas.drawText(" игра окончена сука", width / 2f - 200f, height / 2f, paint)
+                canvas.drawText("ЕБАТЬ, ПРОИГРАЛ", width / 2f - 330f, height / 2f, paint)
                 paint.textSize = 50f
-                canvas.drawTextreнажми чтоб мнова игратьт", width / 2f - 160f, height / 2f + 80f, paint)
+                canvas.drawText("Тапни, чтоб ещё раз, нахуй", width / 2f - 350f, height / 2f + 80f, paint)
             }
             postInvalidateOnAnimation()
         }
