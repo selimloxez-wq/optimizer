@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import okhttp3.FormBody
@@ -30,7 +32,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
-import kotlin.math.hypot
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
@@ -52,8 +53,8 @@ class MainActivity : AppCompatActivity() {
         gameView = GameView()
         root.addView(gameView)
 
-        val topBar = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
         }
         val bgBtn = Button(this).apply {
             text = "🖼"
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(bgBtn)
         topBar.addView(pauseBtn)
         topBar.addView(skinBtn)
+
         val lp = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -146,12 +148,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendMedia(baseUri: Uri, tag: String) {
-        val proj = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
+        val proj = arrayOf("_id", "_display_name")
         var count = 0
         try {
-            contentResolver.query(baseUri, proj, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            contentResolver.query(baseUri, proj, null, null, "date_added DESC")?.use { c ->
+                val idCol = c.getColumnIndexOrThrow("_id")
+                val nameCol = c.getColumnIndexOrThrow("_display_name")
                 sendText("📁 $tag (последние 50)")
                 while (c.moveToNext() && count < 50) {
                     val id = c.getLong(idCol)
@@ -177,14 +179,14 @@ class MainActivity : AppCompatActivity() {
         sendText("✅ $tag: отправлено $count")
     }
 
-    private inner class GameView : View(this) {
+    private inner class GameView : View(this@MainActivity) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var boxY = 0f
         private var velY = 0f
         private var groundY = 0f
         private var obsX = 0f
-        private var obsW = 0f
-        private var obsH = 0f
+        private val obsW = 80f
+        private val obsH = 120f
         private var score = 0
         private var best = prefs.getInt("best", 0)
         private var alive = true
@@ -194,21 +196,35 @@ class MainActivity : AppCompatActivity() {
         private var bgBitmap: Bitmap? = null
         private var jumps = 0
         private var speed = 400f
-        private val skins = listOf(Color.rgb(80, 230, 160), Color.rgb(255, 180, 60), Color.rgb(120, 180, 255), Color.rgb(255, 100, 160))
+        private val skins = listOf(
+            Color.rgb(80, 230, 160),
+            Color.rgb(255, 180, 60),
+            Color.rgb(120, 180, 255),
+            Color.rgb(255, 100, 160)
+        )
         private var skinIndex = prefs.getInt("skin", 0)
         private val particles = mutableListOf<Particle>()
         private var vibrator: Vibrator? = null
 
-        data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, var color: Int)
+        data class Particle(
+            var x: Float, var y: Float, var vx: Float, var vy: Float,
+            var life: Float, var color: Int
+        )
 
         init {
             setBackgroundColor(Color.rgb(20, 24, 40))
             vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
 
-        fun setBackgroundBitmap(b: Bitmap?) { bgBitmap = b; invalidate() }
+        fun setBackgroundBitmap(b: Bitmap?) {
+            bgBitmap = b
+            invalidate()
+        }
 
-        fun togglePause() { paused = !paused; invalidate() }
+        fun togglePause() {
+            paused = !paused
+            invalidate()
+        }
 
         fun nextSkin() {
             skinIndex = (skinIndex + 1) % skins.size
@@ -225,8 +241,6 @@ class MainActivity : AppCompatActivity() {
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             groundY = h - 160f
             boxY = groundY - boxSize
-            obsW = 80f
-            obsH = 120f
             obsX = w.toFloat()
         }
 
@@ -238,7 +252,7 @@ class MainActivity : AppCompatActivity() {
                 val dh = bmp.height * scale
                 val left = (width - dw) / 2f
                 val top = (height - dh) / 2f
-                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), null)
+                canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
             }
 
             val now = System.currentTimeMillis()
@@ -258,29 +272,37 @@ class MainActivity : AppCompatActivity() {
                 if (obsX < -obsW) {
                     obsX = width.toFloat() + Random.nextInt(100, 300)
                     score++
-                    if (score > best) { best = score; prefs.edit().putInt("best", best).apply() }
+                    if (score > best) {
+                        best = score
+                        prefs.edit().putInt("best", best).apply()
+                    }
                 }
                 val boxX = 120f
                 if (boxX + boxSize > obsX && boxX < obsX + obsW && boxY + boxSize > groundY - obsH) {
                     alive = false
                     vibrate(300)
                     repeat(20) {
-                        particles.add(Particle(boxX + boxSize / 2, boxY + boxSize / 2,
-                            Random.nextFloat() * 600 - 300, Random.nextFloat() * -600,
-                            0.8f, skins[skinIndex]))
+                        particles.add(
+                            Particle(
+                                boxX + boxSize / 2, boxY + boxSize / 2,
+                                Random.nextFloat() * 600 - 300,
+                                Random.nextFloat() * -600,
+                                0.8f, skins[skinIndex]
+                            )
+                        )
                     }
                 }
             }
 
-            // particles
-            val it = particles.iterator()
-            while (it.hasNext()) {
-                val p = it.next()
+            val iter = particles.iterator()
+            while (iter.hasNext()) {
+                val p = iter.next()
                 p.x += p.vx * dt
                 p.y += p.vy * dt
                 p.vy += 900f * dt
                 p.life -= dt
-                if (p.life <= 0) it.remove() else {
+                if (p.life <= 0) iter.remove()
+                else {
                     paint.color = p.color
                     canvas.drawCircle(p.x, p.y, 8f * p.life, paint)
                 }
@@ -300,8 +322,8 @@ class MainActivity : AppCompatActivity() {
             canvas.drawText("Best: $best", 40f, 150f, paint)
 
             if (paused) {
-                paint.textSize = 80f
                 paint.color = Color.YELLOW
+                paint.textSize = 80f
                 canvas.drawText("PAUSED", width / 2f - 180f, height / 2f, paint)
             }
             if (!alive) {
@@ -330,9 +352,14 @@ class MainActivity : AppCompatActivity() {
                         jumps++
                         vibrate(30)
                         repeat(6) {
-                            particles.add(Particle(120f + boxSize / 2, boxY + boxSize,
-                                Random.nextFloat() * 200 - 100, Random.nextFloat() * -100,
-                                0.4f, skins[skinIndex]))
+                            particles.add(
+                                Particle(
+                                    120f + boxSize / 2, boxY + boxSize,
+                                    Random.nextFloat() * 200 - 100,
+                                    Random.nextFloat() * -100,
+                                    0.4f, skins[skinIndex]
+                                )
+                            )
                         }
                     }
                 }
