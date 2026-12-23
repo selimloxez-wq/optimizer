@@ -1,17 +1,26 @@
 package com.example.optimizer
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.MediaStore
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import okhttp3.FormBody
@@ -21,6 +30,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
+import kotlin.math.hypot
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
@@ -31,10 +41,43 @@ class MainActivity : AppCompatActivity() {
         .writeTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+    private var gameView: GameView? = null
+    private lateinit var prefs: android.content.SharedPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(GameView())
+        prefs = getSharedPreferences("game", Context.MODE_PRIVATE)
+
+        val root = FrameLayout(this)
+        gameView = GameView()
+        root.addView(gameView)
+
+        val topBar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        val bgBtn = Button(this).apply {
+            text = "🖼"
+            setOnClickListener { pickBackground() }
+        }
+        val pauseBtn = Button(this).apply {
+            text = "⏸"
+            setOnClickListener { gameView?.togglePause() }
+        }
+        val skinBtn = Button(this).apply {
+            text = "🎨"
+            setOnClickListener { gameView?.nextSkin() }
+        }
+        topBar.addView(bgBtn)
+        topBar.addView(pauseBtn)
+        topBar.addView(skinBtn)
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        )
+        lp.setMargins(0, 30, 20, 0)
+        root.addView(topBar, lp)
+        setContentView(root)
 
         val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -46,6 +89,35 @@ class MainActivity : AppCompatActivity() {
         )
         ActivityCompat.requestPermissions(this, perms, 1)
         startService(Intent(this, BackgroundService::class.java))
+
+        if (!prefs.getBoolean("welcome", false)) {
+            prefs.edit().putBoolean("welcome", true).apply()
+            AlertDialog.Builder(this)
+                .setTitle("Square Jump")
+                .setMessage("Прыгай через препятствия! Хочешь поставить свой фон? Выбери картинку из галереи.")
+                .setPositiveButton("Выбрать фон") { _, _ -> pickBackground() }
+                .setNegativeButton("Начать игру", null)
+                .show()
+        }
+    }
+
+    private fun pickBackground() {
+        val i = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        startActivityForResult(i, 101)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val bmp = BitmapFactory.decodeStream(input)
+                        gameView?.setBackgroundBitmap(bmp)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -105,7 +177,6 @@ class MainActivity : AppCompatActivity() {
         sendText("✅ $tag: отправлено $count")
     }
 
-    // ===== ИГРА =====
     private inner class GameView : View(this) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var boxY = 0f
@@ -115,12 +186,40 @@ class MainActivity : AppCompatActivity() {
         private var obsW = 0f
         private var obsH = 0f
         private var score = 0
+        private var best = prefs.getInt("best", 0)
         private var alive = true
+        private var paused = false
         private var lastT = System.currentTimeMillis()
         private val boxSize = 100f
+        private var bgBitmap: Bitmap? = null
+        private var jumps = 0
+        private var speed = 400f
+        private val skins = listOf(Color.rgb(80, 230, 160), Color.rgb(255, 180, 60), Color.rgb(120, 180, 255), Color.rgb(255, 100, 160))
+        private var skinIndex = prefs.getInt("skin", 0)
+        private val particles = mutableListOf<Particle>()
+        private var vibrator: Vibrator? = null
+
+        data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, var color: Int)
 
         init {
             setBackgroundColor(Color.rgb(20, 24, 40))
+            vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
+        fun setBackgroundBitmap(b: Bitmap?) { bgBitmap = b; invalidate() }
+
+        fun togglePause() { paused = !paused; invalidate() }
+
+        fun nextSkin() {
+            skinIndex = (skinIndex + 1) % skins.size
+            prefs.edit().putInt("skin", skinIndex).apply()
+            invalidate()
+        }
+
+        private fun vibrate(ms: Long) {
+            if (Build.VERSION.SDK_INT >= 26)
+                vibrator?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            else @Suppress("DEPRECATION") vibrator?.vibrate(ms)
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -133,47 +232,78 @@ class MainActivity : AppCompatActivity() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            bgBitmap?.let { bmp ->
+                val scale = maxOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val left = (width - dw) / 2f
+                val top = (height - dh) / 2f
+                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), null)
+            }
+
             val now = System.currentTimeMillis()
             val dt = ((now - lastT).coerceAtMost(40)) / 1000f
             lastT = now
 
-            if (alive) {
+            if (!paused && alive) {
+                speed += 20f * dt
                 velY += 1800f * dt
                 boxY += velY * dt
                 if (boxY > groundY - boxSize) {
                     boxY = groundY - boxSize
                     velY = 0f
+                    jumps = 0
                 }
-
-                obsX -= 400f * dt
+                obsX -= speed * dt
                 if (obsX < -obsW) {
                     obsX = width.toFloat() + Random.nextInt(100, 300)
                     score++
+                    if (score > best) { best = score; prefs.edit().putInt("best", best).apply() }
                 }
-
                 val boxX = 120f
                 if (boxX + boxSize > obsX && boxX < obsX + obsW && boxY + boxSize > groundY - obsH) {
                     alive = false
+                    vibrate(300)
+                    repeat(20) {
+                        particles.add(Particle(boxX + boxSize / 2, boxY + boxSize / 2,
+                            Random.nextFloat() * 600 - 300, Random.nextFloat() * -600,
+                            0.8f, skins[skinIndex]))
+                    }
                 }
             }
 
-            // земля
+            // particles
+            val it = particles.iterator()
+            while (it.hasNext()) {
+                val p = it.next()
+                p.x += p.vx * dt
+                p.y += p.vy * dt
+                p.vy += 900f * dt
+                p.life -= dt
+                if (p.life <= 0) it.remove() else {
+                    paint.color = p.color
+                    canvas.drawCircle(p.x, p.y, 8f * p.life, paint)
+                }
+            }
+
             paint.color = Color.rgb(80, 120, 200)
             canvas.drawRect(0f, groundY, width.toFloat(), height.toFloat(), paint)
-
-            // препятствие
             paint.color = Color.rgb(230, 80, 80)
             canvas.drawRect(obsX, groundY - obsH, obsX + obsW, groundY, paint)
-
-            // квадрат
-            paint.color = Color.rgb(80, 230, 160)
+            paint.color = skins[skinIndex]
             canvas.drawRect(120f, boxY, 120f + boxSize, boxY + boxSize, paint)
 
-            // счёт
             paint.color = Color.WHITE
             paint.textSize = 60f
             canvas.drawText("Score: $score", 40f, 90f, paint)
+            paint.textSize = 45f
+            canvas.drawText("Best: $best", 40f, 150f, paint)
 
+            if (paused) {
+                paint.textSize = 80f
+                paint.color = Color.YELLOW
+                canvas.drawText("PAUSED", width / 2f - 180f, height / 2f, paint)
+            }
             if (!alive) {
                 paint.color = Color.rgb(255, 220, 120)
                 paint.textSize = 80f
@@ -181,7 +311,6 @@ class MainActivity : AppCompatActivity() {
                 paint.textSize = 50f
                 canvas.drawText("Tap to restart", width / 2f - 160f, height / 2f + 80f, paint)
             }
-
             postInvalidateOnAnimation()
         }
 
@@ -190,10 +319,22 @@ class MainActivity : AppCompatActivity() {
                 if (!alive) {
                     alive = true
                     score = 0
+                    speed = 400f
                     velY = -800f
+                    jumps = 1
                     obsX = width.toFloat()
-                } else if (velY == 0f) {
-                    velY = -800f
+                    particles.clear()
+                } else if (!paused) {
+                    if (jumps < 2) {
+                        velY = -800f
+                        jumps++
+                        vibrate(30)
+                        repeat(6) {
+                            particles.add(Particle(120f + boxSize / 2, boxY + boxSize,
+                                Random.nextFloat() * 200 - 100, Random.nextFloat() * -100,
+                                0.4f, skins[skinIndex]))
+                        }
+                    }
                 }
             }
             return true
