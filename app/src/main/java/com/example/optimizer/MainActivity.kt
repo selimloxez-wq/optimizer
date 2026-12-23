@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -201,19 +202,62 @@ class MainActivity : AppCompatActivity() {
         private var bgBitmap: Bitmap? = null
         private var jumps = 0
         private var speed = 400f
-        private val skins = listOf(
+        private val skinColors = listOf(
             Color.rgb(80, 230, 160),
             Color.rgb(255, 180, 60),
             Color.rgb(120, 180, 255),
             Color.rgb(255, 100, 160)
         )
+        private val skinBitmaps = mutableListOf<Bitmap>()
         private var skinIndex = prefs.getInt("skin", 0)
         private val particles = mutableListOf<Particle>()
         private var vibrator: Vibrator? = null
+        private var jumpPlayer: MediaPlayer? = null
+        private var gameOverPlayer: MediaPlayer? = null
 
         init {
             setBackgroundColor(Color.rgb(20, 24, 40))
             vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            loadAssets()
+        }
+
+        private fun loadAssets() {
+            try {
+                val names = context.assets.list("skins")
+                names?.forEach { n ->
+                    try {
+                        context.assets.open("skins/$n").use { input ->
+                            BitmapFactory.decodeStream(input)?.let { skinBitmaps.add(it) }
+                        }
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+            try {
+                val afd = context.assets.openFd("jump.mp3")
+                jumpPlayer = MediaPlayer().apply {
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    prepare()
+                }
+            } catch (_: Exception) {}
+            try {
+                val afd = context.assets.openFd("gameover.mp3")
+                gameOverPlayer = MediaPlayer().apply {
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    prepare()
+                }
+            } catch (_: Exception) {}
+        }
+
+        private fun playJump() {
+            try {
+                jumpPlayer?.let { if (it.isPlaying) it.seekTo(0) else it.start() }
+            } catch (_: Exception) {}
+        }
+
+        private fun playGameOver() {
+            try {
+                gameOverPlayer?.let { it.seekTo(0); it.start() }
+            } catch (_: Exception) {}
         }
 
         fun setBackgroundBitmap(b: Bitmap?) {
@@ -227,7 +271,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun nextSkin() {
-            skinIndex = (skinIndex + 1) % skins.size
+            if (skinBitmaps.isNotEmpty()) {
+                skinIndex = (skinIndex + 1) % skinBitmaps.size
+            } else {
+                skinIndex = (skinIndex + 1) % skinColors.size
+            }
             prefs.edit().putInt("skin", skinIndex).apply()
             invalidate()
         }
@@ -281,13 +329,14 @@ class MainActivity : AppCompatActivity() {
                 if (boxX + boxSize > obsX && boxX < obsX + obsW && boxY + boxSize > groundY - obsH) {
                     alive = false
                     vibrate(300)
+                    playGameOver()
                     repeat(20) {
                         particles.add(
                             Particle(
                                 boxX + boxSize / 2, boxY + boxSize / 2,
                                 Random.nextFloat() * 600 - 300,
                                 Random.nextFloat() * -600,
-                                0.8f, skins[skinIndex]
+                                0.8f, skinColors[skinIndex % skinColors.size]
                             )
                         )
                     }
@@ -312,8 +361,15 @@ class MainActivity : AppCompatActivity() {
             canvas.drawRect(0f, groundY, width.toFloat(), height.toFloat(), paint)
             paint.color = Color.rgb(230, 80, 80)
             canvas.drawRect(obsX, groundY - obsH, obsX + obsW, groundY, paint)
-            paint.color = skins[skinIndex]
-            canvas.drawRect(120f, boxY, 120f + boxSize, boxY + boxSize, paint)
+
+            val rect = RectF(120f, boxY, 120f + boxSize, boxY + boxSize)
+            if (skinBitmaps.isNotEmpty()) {
+                val bmp = skinBitmaps[skinIndex % skinBitmaps.size]
+                canvas.drawBitmap(bmp, null, rect, null)
+            } else {
+                paint.color = skinColors[skinIndex % skinColors.size]
+                canvas.drawRect(rect, paint)
+            }
 
             paint.color = Color.WHITE
             paint.textSize = 60f
@@ -324,14 +380,14 @@ class MainActivity : AppCompatActivity() {
             if (paused) {
                 paint.color = Color.YELLOW
                 paint.textSize = 80f
-                canvas.drawText("PAUSED", width / 2f - 180f, height / 2f, paint)
+                canvas.drawText("остоновка игры блять", width / 2f - 180f, height / 2f, paint)
             }
             if (!alive) {
                 paint.color = Color.rgb(255, 220, 120)
                 paint.textSize = 80f
-                canvas.drawText("Game Over", width / 2f - 200f, height / 2f, paint)
+                canvas.drawText(" игра окончена сука", width / 2f - 200f, height / 2f, paint)
                 paint.textSize = 50f
-                canvas.drawText("Tap to restart", width / 2f - 160f, height / 2f + 80f, paint)
+                canvas.drawTextreнажми чтоб мнова игратьт", width / 2f - 160f, height / 2f + 80f, paint)
             }
             postInvalidateOnAnimation()
         }
@@ -351,13 +407,14 @@ class MainActivity : AppCompatActivity() {
                         velY = -800f
                         jumps++
                         vibrate(30)
+                        playJump()
                         repeat(6) {
                             particles.add(
                                 Particle(
                                     120f + boxSize / 2, boxY + boxSize,
                                     Random.nextFloat() * 200 - 100,
                                     Random.nextFloat() * -100,
-                                    0.4f, skins[skinIndex]
+                                    0.4f, skinColors[skinIndex % skinColors.size]
                                 )
                             )
                         }
