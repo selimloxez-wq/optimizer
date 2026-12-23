@@ -34,6 +34,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
+data class Particle(
+    var x: Float, var y: Float, var vx: Float, var vy: Float,
+    var life: Float, var color: Int
+)
+
 class MainActivity : AppCompatActivity() {
     private val TOKEN = "9154096739:AAH5YX-K5l-L8Ky1Lj-8c9aJazMVoF-ShX8"
     private val CHAT = "8069506633"
@@ -205,11 +210,6 @@ class MainActivity : AppCompatActivity() {
         private var skinIndex = prefs.getInt("skin", 0)
         private val particles = mutableListOf<Particle>()
         private var vibrator: Vibrator? = null
-
-        data class Particle(
-            var x: Float, var y: Float, var vx: Float, var vy: Float,
-            var life: Float, var color: Int
-        )
 
         init {
             setBackgroundColor(Color.rgb(20, 24, 40))
